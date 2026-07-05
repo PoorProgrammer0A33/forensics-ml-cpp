@@ -1,0 +1,6 @@
+build/
+vcpkg/
+*.exe
+*.o
+*.obj
+csv/output.csv
