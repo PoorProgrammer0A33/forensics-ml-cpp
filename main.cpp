@@ -4,6 +4,7 @@
 #include <sstream>
 #include <vector>
 #include <string>
+#include <iomanip>
 
 
 double computeMean(const Eigen::VectorXd& data) {
@@ -164,6 +165,79 @@ void evaluateClassifier(const Eigen::MatrixXd& X, const Eigen::VectorXd& y, cons
     std::cout << "Accuracy: " << accuracy << "\n";
 }
 
+Eigen::MatrixXd computeCovarianceMatrix(const Eigen::MatrixXd& data) {
+
+    Eigen::VectorXd mean = data.colwise().mean();
+
+    Eigen::MatrixXd centered = data.rowwise() - mean.transpose();
+
+    Eigen::MatrixXd cov = (centered.transpose() * centered) / (data.rows() - 1);
+
+    return cov;
+}
+
+Eigen::VectorXd computeMahalanobisVariance(const Eigen::MatrixXd& data){
+
+    Eigen::VectorXd mean = data.colwise().mean();
+
+    Eigen::MatrixXd cov = computeCovarianceMatrix(data);
+    Eigen::MatrixXd covInv = cov.inverse();
+
+    Eigen::VectorXd distances(data.rows());
+
+    for(int i = 0; i < data.rows(); ++i) {
+        Eigen::VectorXd diff = data.row(i).transpose() - mean;
+
+        double scalar = (diff.transpose() * covInv * diff).value();
+        double dist = std::sqrt(scalar);
+        distances(i) = dist;
+    }
+
+    return distances;
+}
+
+void detectAnomalies(const Eigen::VectorXd& distances, const Eigen::VectorXd& labels, double threshold = 2.0) {
+    
+    std::cout << "\nAnomaly Scores (Mahalanobis Distance):\n" ;
+    std::cout << "Index | Score    | Flag       | Actual\n" ;
+    std::cout << "------+----------+------------+-------\n" ;
+
+    int truePositives = 0;
+    int falsePositives = 0;
+    int trueNegatives = 0;
+    int falseNegatives = 0;
+
+    for (int i = 0; i < distances.size(); ++i) {
+        bool flagged = distances(i) > threshold;
+        bool actual = labels(i) == 1;
+
+        std::string flag = flagged ? "ANOMALY   " : "normal    ";
+
+        if (flagged && actual) truePositives++;
+        if (flagged && !actual) falsePositives++;
+        if (!flagged && !actual) trueNegatives++;
+        if (!flagged && actual) falseNegatives++;
+
+        std::cout << "  " << std::setw(3) << i <<"  | " << std::setw(8) << std::fixed << std::setprecision(4) << distances(i) << " | " << flag << " | " << (int)labels(i) << "\n";
+
+    }
+
+    std::cout << "\nDetection Summary: \n";
+    std::cout << "True Positives  (Caught suspicious):  " << truePositives  << "\n";
+    std::cout << "False Positives (Wrongly flagged):    " << falsePositives << "\n";
+    std::cout << "True Negatives  (Correctly cleared):  " << trueNegatives  << "\n";
+    std::cout << "False Negatives (Missed suspicious):  " << falseNegatives << "\n";
+
+    double precision = truePositives / (double)(truePositives + falsePositives);
+    double recall    = truePositives / (double)(truePositives + falseNegatives);
+    double f1        = 2 * (precision * recall) / (precision + recall);
+
+    std::cout << std::fixed << std::setprecision(1);
+    std::cout << "\nPrecision:   " << precision * 100 << "%" << "  (of flagged files, how many were truly suspicious)\n";
+    std::cout << "Recall:      " << recall    * 100 << "%" << "  (of suspicious files, how many did we catch)\n";
+    std::cout << "F1 Score:    " << f1        * 100 << "%" << "  (balance between precision and recall)\n";
+
+}
 
 
 int main() {
@@ -227,6 +301,35 @@ int main() {
     Eigen::VectorXd weights = trainLogisticRegression(X_clf, y_label, 5000, 0.1);
 
     evaluateClassifier(X_clf, y_label, weights);
+
+    // ----- Week Extension -----
+
+    std::cout << "\n---Anomaly Detection (Mahalanobis Distance)---" ;
+    Eigen::MatrixXd features = forensicsData.leftCols(3);
+    Eigen::VectorXd labels   = forensicsData.col(3);
+    Eigen::MatrixXd covMatrix = computeCovarianceMatrix(features);
+    std::cout << "\nCovariance Matrix\n" << covMatrix << "\n" ;
+
+    Eigen::VectorXd distances = computeMahalanobisVariance(features);
+    detectAnomalies(distances, labels, 1.0);
+
+    std::cout << "\n--- Threshold Sensitivity -----\n";
+    std::cout << " Threshold | Flagged  | TP | FP\n";
+    std::cout << "-----------+----------+----+----\n";
+
+    for (double t = 1.0; t <= 3.0; t += 0.5) {
+        int tp = 0, fp = 0, flagged = 0;
+        for (int i = 0; i < distances.size(); ++i) {
+            if (distances(i) > t) {
+                flagged++;
+                if (labels(i) == 1) tp++;
+                else fp++;
+            }
+        }
+        std::cout << std::fixed << std::setprecision(1)
+                  << "   " << t << "     |   " << flagged
+                  << "     | " << tp << "    | " << fp << "\n";
+    }
 
     return 0;
 }
